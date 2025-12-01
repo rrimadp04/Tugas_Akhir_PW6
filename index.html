@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Weather Dashboard - Rima Dwi Puspitasari</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="style.css"/>
+</head>
+<body data-theme="">
+
+<!-- HEADER -->
+<div class="header" role="banner">
+  <div class="brand">
+    <div class="logo">RDP</div>
+    <div>
+      <div class="title">Weather Dashboard Indonesia</div>
+    </div>
+  </div>
+
+  <div class="header-controls">
+    <div class="search-wrapper">
+      <input id="searchInput" class="search" placeholder="Cari kota Indonesia (Contoh: Jakarta)" autocomplete="off"/>
+      <div id="suggestList" class="suggestions"></div>
+    </div>
+    <button id="btnSearch" class="btn">Cari</button>
+    <button id="btnRefresh" class="icon-btn" title="Manual refresh">🔄</button>
+    <button id="themeToggle" class="icon-btn" title="Toggle theme">🌙</button>
+  </div>
+</div>
+
+<!-- MAIN -->
+<div class="container">
+  <!-- LEFT -->
+  <div class="left">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start">
+        <div>
+          <div id="locationName" class="location">—</div>
+          <div id="timeStamp" class="ts">—</div>
+        </div>
+
+        <div style="text-align:right">
+          <div id="loadingIndicator" style="display:none"><span class="loader"></span> <span class="small" style="margin-left:6px">Loading...</span></div>
+          <div style="margin-top:6px" class="small">Last update: <span id="lastUpdate">—</span></div>
+        </div>
+      </div>
+
+      <div class="temp-row">
+        <div>
+          <div id="temperature" class="temp-big">—°</div>
+          <div id="condDesc" class="meta">—</div>
+          <div class="meta" id="extraMeta">Humidity: — · Wind: —</div>
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:center;justify-content:center">
+          <div id="weatherIcon" class="weather-icon">⛅</div>
+          <div style="margin-top:8px" class="row">
+            <button id="unitToggle" class="btn ghost">°C</button>
+            <button id="saveFav" class="btn ghost">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div style="font-weight:800">5-Day Forecast</div>
+        <div class="small">Daily min / max</div>
+      </div>
+      <div id="forecastRow" class="forecast" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;gap:20px">
+        <div style="flex:1">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div style="font-weight:800">Dark Mode</div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="darkModeToggle2">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div style="margin-top:8px" class="small">Toggle theme</div>
+        </div>
+        <div style="flex:1">
+          <div style="font-weight:800">Auto Refresh</div>
+          <div style="margin-top:8px" class="row">
+            <button id="autoToggle2" class="btn ghost">Start Auto (5m)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="right">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div style="font-weight:800">Favorite Cities</div>
+        <div class="small">Saved</div>
+      </div>
+      <div id="favoritesList" style="margin-top:10px"></div>
+      <div style="margin-top:10px" class="row">
+        <button id="clearFavs" class="btn ghost">Clear All</button>
+      </div>
+    </div>
+
+    <div class="card map-card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div style="font-weight:800">Map Indonesia</div>
+        <div class="small">Marker lokasi</div>
+      </div>
+      <div id="mini-map"></div>
+    </div>
+  </div>
+</div>
+
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+/* ===================== CONFIG & STATE ====================== */
+const geocodeBase = 'https://geocoding-api.open-meteo.com/v1/search';
+const weatherBase = 'https://api.open-meteo.com/v1/forecast';
+const AUTO_MS = 5 * 60 * 1000; // 5 minutes
+
+// Indonesian cities for autocomplete
+const indonesianCities = [
+  {name: 'Jakarta', lat: -6.2088, lon: 106.8456},
+  {name: 'Surabaya', lat: -7.2575, lon: 112.7521},
+  {name: 'Bandung', lat: -6.9175, lon: 107.6191},
+  {name: 'Medan', lat: 3.5952, lon: 98.6722},
+  {name: 'Semarang', lat: -6.9667, lon: 110.4167},
+  {name: 'Makassar', lat: -5.1477, lon: 119.4327},
+  {name: 'Palembang', lat: -2.9761, lon: 104.7754},
+  {name: 'Tangerang', lat: -6.1783, lon: 106.6319},
+  {name: 'Depok', lat: -6.4025, lon: 106.7942},
+  {name: 'Bekasi', lat: -6.2383, lon: 106.9756},
+  {name: 'Bogor', lat: -6.5944, lon: 106.7892},
+  {name: 'Batam', lat: 1.1304, lon: 104.0530},
+  {name: 'Pekanbaru', lat: 0.5071, lon: 101.4478},
+  {name: 'Bandar Lampung', lat: -5.4292, lon: 105.2619},
+  {name: 'Padang', lat: -0.9471, lon: 100.4172},
+  {name: 'Malang', lat: -7.9797, lon: 112.6304},
+  {name: 'Denpasar', lat: -8.6705, lon: 115.2126},
+  {name: 'Samarinda', lat: -0.5017, lon: 117.1536},
+  {name: 'Tasikmalaya', lat: -7.3506, lon: 108.2172},
+  {name: 'Banjarmasin', lat: -3.3194, lon: 114.5906},
+  {name: 'Pontianak', lat: -0.0263, lon: 109.3425},
+  {name: 'Cimahi', lat: -6.8721, lon: 107.5420},
+  {name: 'Balikpapan', lat: -1.2379, lon: 116.8289},
+  {name: 'Jambi', lat: -1.6101, lon: 103.6131},
+  {name: 'Surakarta', lat: -7.5755, lon: 110.8243},
+  {name: 'Serang', lat: -6.1200, lon: 106.1500},
+  {name: 'Yogyakarta', lat: -7.7956, lon: 110.3695},
+  {name: 'Bengkulu', lat: -3.8004, lon: 102.2655},
+  {name: 'Kediri', lat: -7.8167, lon: 112.0167},
+  {name: 'Ambon', lat: -3.6954, lon: 128.1814},
+  {name: 'Jayapura', lat: -2.5489, lon: 140.7197},
+  {name: 'Manado', lat: 1.4748, lon: 124.8421},
+  {name: 'Mataram', lat: -8.5833, lon: 116.1167},
+  {name: 'Kupang', lat: -10.1772, lon: 123.6070},
+  {name: 'Lampung', lat: -5.45, lon: 105.27},
+  {name: 'Lamongan', lat: -7.1167, lon: 112.4167},
+  {name: 'Langsa', lat: 4.4683, lon: 97.9683}
+];
+
+const el = {
+  searchInput: document.getElementById('searchInput'),
+  suggestList: document.getElementById('suggestList'),
+  btnSearch: document.getElementById('btnSearch'),
+  btnRefresh: document.getElementById('btnRefresh'),
+  themeToggle: document.getElementById('themeToggle'),
+  darkModeToggle: document.getElementById('darkModeToggle2'),
+  loadingIndicator: document.getElementById('loadingIndicator'),
+  lastUpdate: document.getElementById('lastUpdate'),
+  locationName: document.getElementById('locationName'),
+  timeStamp: document.getElementById('timeStamp'),
+  temperature: document.getElementById('temperature'),
+  condDesc: document.getElementById('condDesc'),
+  extraMeta: document.getElementById('extraMeta'),
+  weatherIcon: document.getElementById('weatherIcon'),
+  forecastRow: document.getElementById('forecastRow'),
+  saveFav: document.getElementById('saveFav'),
+  favoritesList: document.getElementById('favoritesList'),
+  clearFavs: document.getElementById('clearFavs'),
+  unitToggle: document.getElementById('unitToggle'),
+  autoToggle: document.getElementById('autoToggle2'),
+};
+
+let currentLocation = null;
+let unit = localStorage.getItem('wb_unit') || 'celsius';
+let theme = localStorage.getItem('wb_theme') || 'light';
+let autoInterval = null;
+
+// weathercode mapping
+const weatherCodeMap = {
+  0:['☀️','Clear sky'],1:['🌤️','Mainly clear'],2:['⛅','Partly cloudy'],3:['☁️','Overcast'],
+  45:['🌫️','Fog'],48:['🌫️','Depositing rime fog'],
+  51:['🌦️','Drizzle: Light'],53:['🌦️','Drizzle: Moderate'],55:['🌦️','Drizzle: Dense'],
+  56:['🌧️','Freezing Drizzle: Light'],57:['🌧️','Freezing Drizzle: Dense'],
+  61:['🌧️','Rain: Slight'],63:['🌧️','Rain: Moderate'],65:['🌧️','Rain: Heavy'],
+  66:['🌨️','Freezing Rain: Light'],67:['🌨️','Freezing Rain: Heavy'],
+  71:['❄️','Snow fall: Slight'],73:['❄️','Snow fall: Moderate'],75:['❄️','Snow fall: Heavy'],
+  77:['❄️','Snow grains'],80:['🌧️','Rain showers: Slight'],81:['🌧️','Rain showers: Moderate'],82:['🌧️','Rain showers: Violent'],
+  95:['⛈️','Thunderstorm'],96:['⛈️','Thunderstorm with slight hail'],99:['⛈️','Thunderstorm with heavy hail']
+};
+
+/* ===================== UTILS ====================== */
+function showLoading(show=true){ el.loadingIndicator.style.display = show ? 'inline-block' : 'none'; }
+function setLastUpdate(ts=new Date()){ el.lastUpdate.textContent = new Date(ts).toLocaleString(); }
+function applyUnitUI(){ 
+  el.unitToggle.textContent = unit === 'celsius' ? '°C' : '°F'; 
+  el.unitToggle.style.background = unit === 'celsius' ? 'rgba(14,165,255,0.1)' : 'rgba(255,140,0,0.1)';
+  el.unitToggle.style.borderColor = unit === 'celsius' ? 'rgba(14,165,255,0.3)' : 'rgba(255,140,0,0.3)';
+  el.unitToggle.style.color = unit === 'celsius' ? '#0ea5ff' : '#ff8c00';
+  localStorage.setItem('wb_unit', unit); 
+}
+function applyThemeUI(){ 
+  document.body.setAttribute('data-theme', theme==='dark' ? 'dark' : ''); 
+  el.themeToggle.textContent = theme==='dark' ? '☀️' : '🌙'; 
+  el.darkModeToggle.checked = theme === 'dark';
+  localStorage.setItem('wb_theme', theme); 
+}
+
+function debounce(fn, ms=300){ let t; return (...a)=>{ clearTimeout(t); t = setTimeout(()=>fn(...a), ms); } }
+
+/* ===================== GEO & WEATHER ====================== */
+async function geocode(q, limit=6){
+  if(!q) return [];
+  const url = `${geocodeBase}?name=${encodeURIComponent(q)}&count=${limit}&language=id&format=json`;
+  const res = await fetch(url);
+  if(!res.ok) return [];
+  const data = await res.json();
+  return data.results || [];
+}
+
+async function fetchWeather(lat, lon){
+  const temp_unit = unit === 'celsius' ? 'celsius' : 'fahrenheit';
+  const url = `${weatherBase}?latitude=${lat}&longitude=${lon}&current_weather=true&hourly=relativehumidity_2m&daily=temperature_2m_max,temperature_2m_min,weathercode&timezone=auto&temperature_unit=${temp_unit}&windspeed_unit=kmh`;
+  const res = await fetch(url);
+  if(!res.ok) throw new Error('Gagal dari API cuaca');
+  return res.json();
+}
+
+function findNearestIndex(times, targetISO){
+  const target = new Date(targetISO).getTime();
+  let nearest = 0; let md = Infinity;
+  times.forEach((t,i)=>{
+    const diff = Math.abs(new Date(t).getTime() - target);
+    if(diff < md){ md = diff; nearest = i; }
+  });
+  return nearest;
+}
+
+/* ===================== RENDER ====================== */
+function renderCurrent(locationLabel, weatherData){
+  const w = weatherData.current_weather;
+  const hourly = weatherData.hourly;
+  const unitSymbol = unit === 'celsius' ? 'C' : 'F';
+  el.temperature.textContent = `${Math.round(w.temperature)}°${unitSymbol}`;
+  el.temperature.setAttribute('data-unit', unitSymbol);
+  el.locationName.textContent = locationLabel;
+  el.timeStamp.textContent = `Observed: ${new Date(w.time).toLocaleString()}`;
+  
+  let humidityText = '—';
+  if(hourly && hourly.time && hourly.relativehumidity_2m){
+    const idx = findNearestIndex(hourly.time, w.time);
+    humidityText = Math.round(hourly.relativehumidity_2m[idx]) + '%';
+  }
+  
+  const windText = `${Math.round(w.windspeed)} km/h`;
+  el.extraMeta.textContent = `Humidity: ${humidityText} · Wind: ${windText}`;
+  
+  const map = weatherCodeMap[w.weathercode] || ['❓','Unknown'];
+  el.weatherIcon.textContent = map[0];
+  el.condDesc.textContent = map[1];
+  setLastUpdate();
+}
+
+function renderForecast(daily){
+  el.forecastRow.innerHTML = '';
+  if(!daily || !daily.time) { el.forecastRow.innerHTML = '<div class="small">Forecast unavailable</div>'; return; }
+  const unitSymbol = unit === 'celsius' ? 'C' : 'F';
+  for(let i=0;i<5 && i<daily.time.length;i++){
+    const d = document.createElement('div');
+    d.className = 'fday';
+    const dateLabel = new Date(daily.time[i]).toLocaleDateString([], {weekday:'short', day:'numeric'});
+    const code = daily.weathercode[i];
+    const icon = (weatherCodeMap[code]||['❓'])[0];
+    const desc = (weatherCodeMap[code]||['','Unknown'])[1];
+    const tmin = Math.round(daily.temperature_2m_min[i]);
+    const tmax = Math.round(daily.temperature_2m_max[i]);
+    d.innerHTML = `<div class="date">${dateLabel}</div>
+                   <div class="ic">${icon}</div>
+                   <div class="small" style="margin-top:6px">${desc}</div>
+                   <div style="margin-top:8px;font-weight:700">${tmin}°${unitSymbol} / ${tmax}°${unitSymbol}</div>`;
+    el.forecastRow.appendChild(d);
+  }
+}
+
+/* ===================== MAP (Indonesia focused) ====================== */
+let map, marker;
+function initMap(){
+  map = L.map('mini-map', {zoomControl:false, attributionControl:false}).setView([-2.5, 118], 5);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+}
+function setMapLocation(lat, lon, label){
+  if(!map) initMap();
+  map.setView([lat, lon], 10);
+  if(marker) marker.remove();
+  marker = L.marker([lat, lon]).addTo(map).bindPopup(label || '').openPopup();
+}
+
+/* ===================== MAIN FLOW ====================== */
+async function updateForLocation(loc){
+  if(!loc) return;
+  try{
+    showLoading(true);
+    const weatherData = await fetchWeather(loc.latitude, loc.longitude);
+    renderCurrent(`${loc.name}${loc.country?(', '+loc.country):''}`, weatherData);
+    renderForecast(weatherData.daily || {});
+    setMapLocation(loc.latitude, loc.longitude, `${loc.name}${loc.country?(', '+loc.country):''}`);
+    localStorage.setItem('wb_lastloc', JSON.stringify(loc));
+  }catch(e){
+    console.error(e);
+    alert('Gagal mengambil data cuaca: '+ (e.message||e));
+  }finally{
+    showLoading(false);
+  }
+}
+
+/* ===================== SEARCH & SUGGEST ====================== */
+const doSuggest = debounce(async (q)=>{
+  if(!q){ el.suggestList.style.display='none'; el.suggestList.innerHTML=''; return; }
+  
+  // Filter Indonesian cities
+  const localMatches = indonesianCities.filter(city => 
+    city.name.toLowerCase().includes(q.toLowerCase())
+  ).slice(0, 6);
+  
+  if(localMatches.length > 0){
+    el.suggestList.innerHTML = localMatches.map(city=>{
+      return `<button data-lat="${city.lat}" data-lon="${city.lon}" data-name="${encodeURIComponent(city.name)}" data-country="Indonesia">${city.name}, Indonesia</button>`;
+    }).join('');
+    el.suggestList.style.display = 'block';
+    
+    el.suggestList.querySelectorAll('button').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const lat = parseFloat(btn.dataset.lat);
+        const lon = parseFloat(btn.dataset.lon);
+        const name = decodeURIComponent(btn.dataset.name);
+        const country = btn.dataset.country;
+        currentLocation = {name, country, latitude:lat, longitude:lon};
+        el.searchInput.value = name + ', ' + country;
+        el.suggestList.style.display='none';
+        updateForLocation(currentLocation);
+      });
+    });
+  } else {
+    el.suggestList.style.display='none';
+  }
+}, 200);
+
+el.searchInput.addEventListener('input', e=> doSuggest(e.target.value.trim()));
+document.addEventListener('click',(ev)=>{ if(!ev.target.closest('.search-wrapper')) el.suggestList.style.display='none' });
+
+el.btnSearch.addEventListener('click', async ()=>{
+  const q = el.searchInput.value.trim();
+  if(!q) return;
+  showLoading(true);
+  try{
+    const arr = await geocode(q + ' Indonesia', 6);
+    if(!arr.length){ alert('Kota tidak ditemukan'); return; }
+    const top = arr[0];
+    currentLocation = { name: top.name, country: top.country||'', latitude: top.latitude, longitude: top.longitude };
+    await updateForLocation(currentLocation);
+  }catch(e){ console.error(e); alert('Error pencarian'); }
+  finally{ showLoading(false); el.suggestList.style.display='none'; }
+});
+
+/* ===================== UNIT & THEME ====================== */
+el.unitToggle.addEventListener('click', async ()=>{
+  // Add visual feedback
+  el.unitToggle.style.transform = 'scale(0.95)';
+  setTimeout(() => { el.unitToggle.style.transform = 'scale(1)'; }, 100);
+  
+  unit = unit === 'celsius' ? 'fahrenheit' : 'celsius';
+  applyUnitUI();
+  
+  // Show loading indicator during conversion
+  if(currentLocation) {
+    showLoading(true);
+    await updateForLocation(currentLocation);
+    showLoading(false);
+  }
+  
+  // Save to localStorage immediately and show confirmation
+  localStorage.setItem('wb_unit', unit);
+  showSaveIndicator(`Unit changed to °${unit === 'celsius' ? 'C' : 'F'}`);
+  console.log('Unit changed to:', unit);
+});
+
+el.themeToggle.addEventListener('click', ()=>{
+  theme = theme === 'dark' ? 'light' : 'dark';
+  applyThemeUI();
+  showSaveIndicator(`Theme changed to ${theme} mode`);
+});
+
+el.darkModeToggle.addEventListener('change', ()=>{
+  theme = el.darkModeToggle.checked ? 'dark' : 'light';
+  applyThemeUI();
+  showSaveIndicator(`Theme changed to ${theme} mode`);
+});
+
+/* ===================== FAVORITES ====================== */
+function loadFavs(){ try{ return JSON.parse(localStorage.getItem('wb_favs')||'[]'); }catch(e){ return [] } }
+function saveFavs(arr){ localStorage.setItem('wb_favs', JSON.stringify(arr)); }
+function renderFavs(){
+  const arr = loadFavs();
+  el.favoritesList.innerHTML = arr.length ? arr.map((p,idx)=>`
+    <div class="fav-item" style="margin-bottom:8px">
+      <div style="display:flex;flex-direction:column">
+        <div style="font-weight:700">${p.name}${p.country?(', '+p.country):''}</div>
+        <div class="small">${p.latitude.toFixed(2)}, ${p.longitude.toFixed(2)}</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:4px">
+        <button class="btn ghost" onclick="loadFav(${idx})" style="font-size:12px;padding:4px 8px">Load</button>
+        <button class="btn ghost" onclick="removeFav(${idx})" style="color:#d32f2f;border-color:rgba(211,47,47,0.3);font-size:12px;padding:4px 8px">Remove</button>
+      </div>
+    </div>
+  `).join('') : '<div class="small">No favorites yet</div>';
+}
+window.loadFav = async function(idx){
+  const arr = loadFavs();
+  const p = arr[idx];
+  if(!p) return;
+  currentLocation = p;
+  el.searchInput.value = p.name + (p.country ? ', ' + p.country : '');
+  await updateForLocation(p);
+};
+window.removeFav = function(idx){
+  const arr = loadFavs(); arr.splice(idx,1); saveFavs(arr); renderFavs();
+};
+
+el.saveFav.addEventListener('click', ()=>{
+  if(!currentLocation) return alert('Tidak ada lokasi saat ini.');
+  const arr = loadFavs();
+  if(arr.some(p=>p.latitude===currentLocation.latitude && p.longitude===currentLocation.longitude)) return alert('Sudah tersimpan di favorites.');
+  arr.unshift(currentLocation);
+  saveFavs(arr);
+  renderFavs();
+  showSaveIndicator('Location saved to favorites!');
+});
+el.clearFavs.addEventListener('click', ()=>{ if(confirm('Hapus semua favorite?')){ saveFavs([]); renderFavs(); } });
+
+/* ===================== REFRESH & AUTO ====================== */
+el.btnRefresh.addEventListener('click', ()=>{ if(currentLocation) updateForLocation(currentLocation); });
+el.autoToggle.addEventListener('click', ()=>{
+  if(autoInterval){
+    clearInterval(autoInterval); autoInterval = null; el.autoToggle.textContent = 'Start Auto (5m)';
+  } else {
+    autoInterval = setInterval(()=>{ if(currentLocation) updateForLocation(currentLocation); }, AUTO_MS);
+    el.autoToggle.textContent = 'Stop Auto';
+  }
+});
+
+/* ===================== INIT ====================== */
+function restoreSettings(){
+  applyUnitUI();
+  applyThemeUI();
+  renderFavs();
+  const last = JSON.parse(localStorage.getItem('wb_lastloc') || 'null');
+  if(last){ currentLocation = last; updateForLocation(currentLocation); }
+  else {
+    currentLocation = { name:'Jakarta', country:'Indonesia', latitude:-6.2088, longitude:106.8456 };
+    updateForLocation(currentLocation);
+  }
+}
+
+/* ===================== SAVE INDICATOR ====================== */
+function showSaveIndicator(message = 'Settings saved!'){
+  let indicator = document.getElementById('saveIndicator');
+  if(!indicator){
+    indicator = document.createElement('div');
+    indicator.id = 'saveIndicator';
+    indicator.className = 'save-indicator';
+    document.body.appendChild(indicator);
+  }
+  indicator.textContent = message;
+  indicator.classList.add('show');
+  setTimeout(() => {
+    indicator.classList.remove('show');
+  }, 2000);
+}
+
+/* ===================== STARTUP ====================== */
+applyUnitUI(); applyThemeUI();
+initMap(); restoreSettings();
+
+setInterval(()=>{ if(currentLocation) localStorage.setItem('wb_lastloc', JSON.stringify(currentLocation)); }, 5000);
+
+</script>
+</body>
+</html>
